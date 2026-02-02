@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>GameHub PRO: Final Fix</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <style>
+        :root { --orange: #FFAB19; --blue: #4D97FF; --purple: #855CD6; --bg: #f0f4f8; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); margin: 0; display: flex; height: 100vh; overflow: hidden; }
+
+        /* Sidebar */
+        .sidebar { width: 260px; background: #fff; border-right: 2px solid #ddd; display: flex; flex-direction: column; padding: 20px; z-index: 100; }
+        .nav-btn { background: #f8f9fa; border: none; padding: 14px; border-radius: 14px; font-weight: bold; cursor: pointer; margin-bottom: 10px; text-align: left; position: relative; transition: 0.2s; }
+        .nav-btn.active { background: var(--purple); color: white; }
+        .badge { position: absolute; right: 10px; top: 12px; background: #ff4757; color: white; border-radius: 50%; width: 20px; height: 20px; font-size: 11px; display: none; align-items: center; justify-content: center; border: 2px solid white; }
+
+        /* Content */
+        .content { flex-grow: 1; padding: 30px; display: flex; justify-content: center; overflow-y: auto; }
+        .view-pane { width: 100%; max-width: 1000px; }
+        .step { display: none; } .active { display: block; animation: fadeIn 0.3s; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        /* Arena */
+        #gameWrapper { position: relative; width: 600px; margin: 0 auto; }
+        canvas { background: #fff; border: 5px solid #333; border-radius: 20px; display: block; box-shadow: 0 10px 30px rgba(0,0,0,0.1); touch-action: none; }
+        .stats-bar { display: flex; justify-content: space-around; background: #333; color: white; padding: 12px; border-radius: 15px; margin-bottom: 15px; font-weight: bold; }
+        
+        /* Mobile */
+        #mobileControls { display: none; margin-top: 20px; justify-content: space-between; width: 100%; }
+        .joy-grid { display: grid; grid-template-columns: repeat(3, 65px); gap: 5px; }
+        .m-btn { width: 65px; height: 65px; background: #fff; border: 2px solid #ddd; border-radius: 15px; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 24px; cursor: pointer; user-select: none; }
+        .fire-btn { width: 100px; height: 100px; background: #ff4757; color: white; border-radius: 50%; border: 5px solid #c0392b; }
+
+        /* UI Elements */
+        .ui-card { background: white; padding: 25px; border-radius: 24px; box-shadow: 0 6px 20px rgba(0,0,0,0.06); margin-bottom: 25px; }
+        .btn-main { background: var(--orange); color: white; border: none; padding: 14px; border-radius: 12px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 10px; }
+        input, select, textarea { width: 100%; padding: 14px; margin: 10px 0; border: 2px solid #edf2f7; border-radius: 12px; box-sizing: border-box; }
+        
+        .chat-box { height: 300px; border: 1px solid #eee; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 8px; background: #fafafa; border-radius: 15px; }
+        .msg { padding: 10px; border-radius: 12px; max-width: 80%; }
+        .msg.my { align-self: flex-end; background: var(--blue); color: white; }
+        .msg.other { align-self: flex-start; background: #eee; }
+        
+        iframe { width: 100%; height: 500px; border-radius: 20px; border: none; background: #000; }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar" id="sidebarArea" style="display: none;">
+        <h2 style="color: var(--orange)">GameHub Pro</h2>
+        <button class="nav-btn active" id="btn-Arena" onclick="changeTab('Arena')">🔫 Арена</button>
+        <button class="nav-btn" id="btn-Social" onclick="changeTab('Social')">👥 Соціалка <span id="reqBadge" class="badge">0</span></button>
+        <button class="nav-btn" id="btn-Gal" onclick="changeTab('Gal')">📚 Галерея</button>
+        <button class="nav-btn" id="btn-Add" onclick="changeTab('Add')">➕ Створити</button>
+        <button class="nav-btn" id="btn-Acc" onclick="changeTab('Acc')">👤 Профіль</button>
+        
+        <div style="margin-top: auto; padding: 15px; background: #f8f9fa; border-radius: 12px;">
+            <b id="sideNick"></b><br><small id="sideId" style="color:#999"></small>
+        </div>
+    </div>
+
+    <div class="content">
+        <div class="view-pane">
+            <div id="stepLogin" class="step active">
+                <div class="ui-card" style="max-width:320px; margin: 100px auto; text-align:center;">
+                    <h2>Привіт! 👋</h2>
+                    <input type="text" id="userNick" placeholder="Твій нік">
+                    <button class="btn-main" onclick="login()">Почати</button>
+                </div>
+            </div>
+
+            <div id="stepArena" class="step">
+                <div class="stats-bar">
+                    <span>❤️ HP: <span id="hpCount">100</span></span>
+                    <span>🎯 Kills: <span id="killCount">0</span></span>
+                    <span id="modeDisp" style="color:var(--orange)">РЕЖИМ: FFA</span>
+                </div>
+                <div id="gameWrapper">
+                    <canvas id="gameCanvas" width="600" height="400"></canvas>
+                    <div id="mobileControls">
+                        <div class="joy-grid">
+                            <div></div><div class="m-btn" onpointerdown="keys.add('KeyW')" onpointerup="keys.delete('KeyW')">↑</div><div></div>
+                            <div class="m-btn" onpointerdown="keys.add('KeyA')" onpointerup="keys.delete('KeyA')">←</div>
+                            <div class="m-btn" onpointerdown="keys.add('KeyS')" onpointerup="keys.delete('KeyS')">↓</div>
+                            <div class="m-btn" onpointerdown="keys.add('KeyD')" onpointerup="keys.delete('KeyD')">→</div>
+                        </div>
+                        <button class="m-btn fire-btn" onpointerdown="fireBullet()">FIRE</button>
+                    </div>
+                </div>
+                <div style="margin-top:20px; display:flex; gap:10px; justify-content:center;">
+                    <button onclick="setMode('king')">Король</button>
+                    <button onclick="setMode('team')">Команди</button>
+                    <button onclick="setMode('c4')">C4</button>
+                </div>
+            </div>
+
+            <div id="stepSocial" class="step">
+                <h1>👥 Соціалка</h1>
+                <div class="ui-card">
+                    <h3>Додати друга за ID</h3>
+                    <div style="display:flex; gap:10px;">
+                        <input id="searchId" placeholder="Наприклад: U-A1B2C">
+                        <button class="btn-main" style="width:150px; margin:0;" onclick="sendRequest()">Додати</button>
+                    </div>
+                </div>
+                <div id="requestsList"></div>
+                <div id="friendsList"></div>
+            </div>
+
+            <div id="stepChat" class="step">
+                <div class="ui-card">
+                    <button onclick="changeTab('Social')">← Назад</button>
+                    <h2 id="chatHeader"></h2>
+                    <div class="chat-box" id="chatBox"></div>
+                    <div style="display:flex; gap:10px;">
+                        <input id="chatInput" placeholder="Повідомлення..." onkeypress="if(event.key==='Enter') sendMessage()">
+                        <button class="btn-main" style="width:80px; margin:0;" onclick="sendMessage()">🚀</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="stepAcc" class="step">
+                <h1>👤 Налаштування</h1>
+                <div class="ui-card">
+                    <label>Нікнейм:</label><input id="editNick">
+                    <label>Колір:</label><input type="color" id="userColor">
+                    <label>Керування:</label>
+                    <select id="deviceType" onchange="toggleDevice()">
+                        <option value="pc">ПК</option>
+                        <option value="mobile">Телефон</option>
+                    </select>
+                    <button class="btn-main" onclick="saveProfile()">Зберегти</button>
+                </div>
+            </div>
+
+            <div id="stepGal" class="step"><h1>Галерея</h1><div id="galleryList" style="display:grid; grid-template-columns:1fr 1fr; gap:15px;"></div></div>
+            <div id="stepAdd" class="step"><h1>Новий проект</h1><div class="ui-card"><input id="pTitle" placeholder="Назва"><textarea id="pCode" placeholder="Код/ID"></textarea><button class="btn-main" onclick="publish()">Опублікувати</button></div></div>
+            <div id="stepView" class="step"><button onclick="changeTab('Gal')">←</button><h2 id="vTitle"></h2><iframe id="vFrame"></iframe></div>
+        </div>
+    </div>
+
+<script>
+    const firebaseConfig = { databaseURL: "https://dddd-fccb6-default-rtdb.europe-west1.firebasedatabase.app/" };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let myId = localStorage.getItem('gh_id') || "U-" + Math.random().toString(36).substr(2, 5).toUpperCase();
+    localStorage.setItem('gh_id', myId);
+    let myNick = localStorage.getItem('gh_nick') || "";
+    let myColor = localStorage.getItem('gh_color') || "#4D97FF";
+    let myDevice = localStorage.getItem('gh_device') || "pc";
+
+    let players = {}, bullets = {}, keys = new Set(), currentMode = 'king', chatRef = null;
+    let myPos = { x: 50, y: 50, hp: 100, dir: 'D' };
+    const obstacles = [{x: 150, y: 100, w: 20, h: 200}, {x: 430, y: 100, w: 20, h: 200}];
+
+    if(myNick) login(true);
+
+    function login(auto = false) {
+        if(!auto) myNick = document.getElementById('userNick').value;
+        if(!myNick) return;
+        localStorage.setItem('gh_nick', myNick);
+
+        // ВАЖЛИВО: Реєструємо користувача в базі, щоб його могли знайти за ID
+        db.ref('users/' + myId).set({ nick: myNick, id: myId, color: myColor });
+        db.ref('arena/players/' + myId).onDisconnect().remove();
+        
+        document.getElementById('sidebarArea').style.display = 'flex';
+        updateUI();
+        toggleDevice();
+        changeTab('Arena');
+        startArena();
+        startSocial();
+        loadGallery();
+    }
+
+    function updateUI() {
+        document.getElementById('sideNick').innerText = myNick;
+        document.getElementById('sideId').innerText = "Мій ID: " + myId;
+        document.getElementById('editNick').value = myNick;
+        document.getElementById('userColor').value = myColor;
+        document.getElementById('deviceType').value = myDevice;
+        document.getElementById('modeDisp').innerText = "РЕЖИМ: " + currentMode.toUpperCase();
+    }
+
+    function saveProfile() {
+        myNick = document.getElementById('editNick').value;
+        myColor = document.getElementById('userColor').value;
+        myDevice = document.getElementById('deviceType').value;
+        localStorage.setItem('gh_nick', myNick);
+        localStorage.setItem('gh_color', myColor);
+        localStorage.setItem('gh_device', myDevice);
+        db.ref('users/' + myId).update({ nick: myNick, color: myColor });
+        updateUI(); toggleDevice(); alert("Оновлено!");
+    }
+
+    function toggleDevice() {
+        document.getElementById('mobileControls').style.display = (myDevice === 'mobile') ? 'flex' : 'none';
+    }
+
+    function setMode(m) { currentMode = m; updateUI(); }
+
+    // --- СОЦІАЛКА (ВИПРАВЛЕНО) ---
+    function startSocial() {
+        // Слухаємо вхідні запити
+        db.ref('requests/' + myId).on('value', s => {
+            const list = document.getElementById('requestsList');
+            const data = s.val();
+            list.innerHTML = data ? "<h3>Запити</h3>" : "";
+            const badge = document.getElementById('reqBadge');
+            const count = data ? Object.keys(data).length : 0;
+            badge.innerText = count; badge.style.display = count > 0 ? "flex" : "none";
+            
+            for(let id in data) {
+                list.innerHTML += `<div class="ui-card">${data[id].name} хоче дружити! <button onclick="accept('${id}','${data[id].name}')">✅ Прийняти</button></div>`;
+            }
+        });
+
+        // Список друзів
+        db.ref('friends/' + myId).on('value', s => {
+            const list = document.getElementById('friendsList');
+            list.innerHTML = "<h3>Друзі</h3>";
+            for(let id in s.val()) {
+                list.innerHTML += `<div class="ui-card" style="display:flex; justify-content:space-between; align-items:center;">
+                <span>${s.val()[id].name}</span>
+                <button onclick="openChat('${id}','${s.val()[id].name}')">Чат</button></div>`;
+            }
+        });
+    }
+
+    function sendRequest() {
+        let tid = document.getElementById('searchId').value.trim().toUpperCase();
+        if(!tid || tid === myId) return alert("Невірний ID");
+
+        // Спочатку перевіряємо, чи існує такий користувач взагалі
+        db.ref('users/' + tid).once('value', s => {
+            if(s.exists()) {
+                db.ref('requests/' + tid + '/' + myId).set({ name: myNick });
+                alert("Запит надіслано " + s.val().nick + "!");
+            } else {
+                alert("Користувача з ID " + tid + " не знайдено!");
+            }
+        });
+    }
+
+    function accept(fid, fname) {
+        db.ref('friends/' + myId + '/' + fid).set({ name: fname });
+        db.ref('friends/' + fid + '/' + myId).set({ name: myNick });
+        db.ref('requests/' + myId + '/' + fid).remove();
+    }
+
+    function openChat(fid, fname) {
+        document.getElementById('chatHeader').innerText = fname;
+        const cid = myId < fid ? myId + fid : fid + myId;
+        chatRef = db.ref('chats/' + cid);
+        changeTab('Chat');
+        chatRef.on('value', s => {
+            const b = document.getElementById('chatBox'); b.innerHTML = "";
+            for(let m in s.val()) {
+                let msg = s.val()[m];
+                b.innerHTML += `<div class="msg ${msg.uid===myId?'my':'other'}"><b>${msg.n}</b><br>${msg.t}</div>`;
+            }
+            b.scrollTop = b.scrollHeight;
+        });
+    }
+
+    function sendMessage() {
+        const i = document.getElementById('chatInput');
+        if(i.value && chatRef) { chatRef.push({ uid: myId, n: myNick, t: i.value }); i.value = ""; }
+    }
+
+    // --- АРЕНА ---
+    function startArena() {
+        const canvas = document.getElementById('gameCanvas'), ctx = canvas.getContext('2d');
+        window.onkeydown = e => keys.add(e.code);
+        window.onkeyup = e => keys.delete(e.code);
+        db.ref('arena/players').on('value', s => players = s.val() || {});
+        db.ref('arena/bullets').on('value', s => bullets = s.val() || {});
+
+        function loop() {
+            if(document.getElementById('stepArena').classList.contains('active')) {
+                let nX = myPos.x, nY = myPos.y, spd = 4;
+                if(keys.has('KeyW')) { nY -= spd; myPos.dir = 'W'; }
+                if(keys.has('KeyS')) { nY += spd; myPos.dir = 'S'; }
+                if(keys.has('KeyA')) { nX -= spd; myPos.dir = 'A'; }
+                if(keys.has('KeyD')) { nX += spd; myPos.dir = 'D'; }
+
+                let blocked = (nX<0||nX>575||nY<0||nY>375);
+                obstacles.forEach(o => { if(nX<o.x+o.w && nX+25>o.x && nY<o.y+o.h && nY+25>o.y) blocked=true; });
+                if(!blocked) { myPos.x = nX; myPos.y = nY; }
+                
+                db.ref('arena/players/'+myId).update({ x:myPos.x, y:myPos.y, hp:myPos.hp, nick:myNick, color:myColor });
+
+                ctx.clearRect(0,0,600,400);
+                ctx.fillStyle = "#ccc"; obstacles.forEach(o => ctx.fillRect(o.x, o.y, o.w, o.h));
+                for(let id in players) {
+                    let p = players[id];
+                    ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, 25, 25);
+                    ctx.fillStyle = "#000"; ctx.fillText(p.nick, p.x, p.y-5);
+                }
+                for(let id in bullets) {
+                    let b = bullets[id];
+                    if(b.owner === myId) {
+                        let bx = b.x, by = b.y;
+                        if(b.d==='W') by-=10; else if(b.d==='S') by+=10; else if(b.d==='A') bx-=10; else if(b.d==='D') bx+=10;
+                        let hitWall = false; obstacles.forEach(o => { if(bx>o.x && bx<o.x+o.w && by>o.y && by<o.y+o.h) hitWall=true; });
+                        if(bx<0||bx>600||by<0||by>400||hitWall) db.ref('arena/bullets/'+id).remove();
+                        else db.ref('arena/bullets/'+id).update({x:bx, y:by});
+                    }
+                    ctx.fillStyle = "orange"; ctx.beginPath(); ctx.arc(bullets[id].x, bullets[id].y, 4, 0, 7); ctx.fill();
+                }
+            }
+            requestAnimationFrame(loop);
+        }
+        loop();
+    }
+    function fireBullet() { db.ref('arena/bullets').push({ x:myPos.x+12, y:myPos.y+12, d:myPos.dir, owner:myId }); }
+
+    function loadGallery() {
+        db.ref('projects').on('value', s => {
+            const l = document.getElementById('galleryList'); l.innerHTML = "";
+            for(let id in s.val()) {
+                const p = s.val()[id];
+                const d = document.createElement('div'); d.className = 'ui-card'; d.innerHTML = `<h4>${p.title}</h4><small>${p.author}</small>`;
+                d.onclick = () => { document.getElementById('vTitle').innerText = p.title; document.getElementById('vFrame').src = p.code.startsWith('http') ? p.code : ""; changeTab('View'); };
+                l.appendChild(d);
+            }
+        });
+    }
+    function publish() {
+        let t = document.getElementById('pTitle').value, c = document.getElementById('pCode').value;
+        if(!isNaN(c)) c = `https://turbowarp.org/${c}/embed`;
+        db.ref('projects').push({ title: t, code: c, author: myNick }); changeTab('Gal');
+    }
+    function changeTab(t) { document.querySelectorAll('.step').forEach(s => s.classList.remove('active')); document.getElementById('step' + t).classList.add('active'); }
+</script>
+</body>
+</html>
